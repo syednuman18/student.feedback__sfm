@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Admin Panel - Student Feedback Management System</title>
+<style>
+body{font-family:Arial,sans-serif;background:#f2f2f2;margin:0;padding:0;}
+.container{max-width:450px;margin:100px auto;background:#fff;padding:30px;border-radius:8px;box-shadow:0 0 10px rgba(0,0,0,0.1);text-align:center;}
+h2{background:#000;color:#FFD700;font-weight:bold;font-size:24px;text-align:center;padding:10px;border-radius:4px;margin-bottom:20px;}
+input[type="password"]{width:100%;padding:10px;margin-top:10px;border:1px solid #ccc;border-radius:4px;}
+.btn{margin-top:20px;padding:14px 28px;border:none;border-radius:4px;cursor:pointer;font-size:18px;}
+.login-btn{background:#000;color:#FFD700;}
+.back-btn{background:#000;color:#FFD700;margin-top:15px;padding:12px 24px;border:none;border-radius:4px;cursor:pointer;}
+.reset-btn{background:#c0392b;color:#fff;font-weight:bold;margin-top:20px;padding:12px 24px;border:none;border-radius:4px;cursor:pointer;}
+.excel-btn{background:#4CAF50;color:#fff;font-weight:bold;margin-top:20px;padding:12px 24px;border:none;border-radius:4px;cursor:pointer;margin-left:10px;}
+.table-container{max-width:1000px;margin:30px auto;background:#fff;padding:20px;border-radius:8px;box-shadow:0 0 10px rgba(0,0,0,0.1);}
+h3{font-weight:bold;font-size:22px;margin:15px 0;}
+.table-scroll{max-height:500px;overflow-y:auto;margin-top:20px;}
+table{width:100%;border-collapse:collapse;margin-bottom:20px;}
+table,th,td{border:1px solid #ccc;}
+th,td{padding:10px;text-align:left;}
+th{background:#4CAF50;color:#fff;}
+.student-box{border:3px solid #000;margin-bottom:25px;padding:15px;border-radius:8px;background:#fafafa;position:relative;}
+.delete-btn{position:absolute;top:10px;right:10px;background:#e74c3c;color:#fff;border:none;border-radius:4px;padding:6px 12px;cursor:pointer;font-size:14px;}
+/* Modal Styles */
+.modal-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.6);display:none;align-items:center;justify-content:center;z-index:9999;}
+.modal-box{background:#fff;padding:20px;border-radius:8px;text-align:center;max-width:400px;box-shadow:0 0 15px rgba(0,0,0,0.4);}
+.modal-box p{font-size:18px;margin-bottom:20px;}
+.modal-btn{padding:10px 20px;border:none;border-radius:4px;font-size:16px;cursor:pointer;margin:0 10px;}
+.modal-yes{background:#c0392b;color:#fff;}
+.modal-no{background:#000;color:#FFD700;}
+</style>
+</head>
+<body>
+
+<div id="loginPage" class="container">
+  <h2>🔐 Admin Login</h2>
+  <input type="password" id="adminPassword" placeholder="Enter Admin Password">
+  <br>
+  <button class="btn login-btn" id="loginBtn">Login</button>
+  <br>
+  <button class="back-btn" id="backBtn">Back</button>
+</div>
+
+<div id="adminPanel" style="display:none;">
+  <div class="table-container">
+    <h2>Admin Panel -- (Submitted Feedbacks)</h2>
+    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+      <button class="reset-btn" id="resetAllBtn">Reset All Feedbacks</button>
+      <button class="excel-btn" id="exportExcelBtn">Copy to Excel</button>
+    </div>
+    <div class="table-scroll" id="feedbackContainer"></div>
+    <button class="back-btn" id="panelBackBtn">Back</button>
+  </div>
+</div>
+
+<!-- Custom Confirmation Modal -->
+<div id="confirmModal" class="modal-overlay">
+  <div class="modal-box">
+    <p id="confirmMessage"></p>
+    <button id="yesBtn" class="modal-btn modal-yes">Yes</button>
+    <button id="noBtn" class="modal-btn modal-no">No</button>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";                               
+import { getFirestore, collection, getDocs, deleteDoc, doc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";      
+import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics.js";      
+
+const firebaseConfig = {      
+  apiKey: "AIzaSyCWAu5JS9tMSCVJI0bjHRoXUkxBRcTy6oI",      
+  authDomain: "sfm-feedback-system.firebaseapp.com",      
+  projectId: "sfm-feedback-system",      
+  storageBucket: "sfm-feedback-system.firebasestorage.app",      
+  messagingSenderId: "803809181569",      
+  appId: "1:803809181569:web:5514c62285e2bb5af6b280",      
+  measurementId: "G-D0FG04711S"      
+};      
+
+const app = initializeApp(firebaseConfig);      
+getAnalytics(app);      
+const db = getFirestore(app);      
+
+document.addEventListener('DOMContentLoaded', () => {
+
+  const loginPage = document.getElementById('loginPage');
+  const adminPanel = document.getElementById('adminPanel');
+  const feedbackContainer = document.getElementById('feedbackContainer');
+  const modal = document.getElementById('confirmModal');
+  const confirmMsg = document.getElementById('confirmMessage');
+  const yesBtn = document.getElementById('yesBtn');
+  const noBtn = document.getElementById('noBtn');
+  let confirmCallback = null;
+  let feedbacksData = []; // store loaded feedbacks for Excel
+
+  function showConfirm(message, callback){
+    confirmMsg.textContent = message;
+    confirmCallback = callback;
+    modal.style.display = 'flex';
+  }
+
+  yesBtn.onclick = () => { modal.style.display = 'none'; if(confirmCallback) confirmCallback(true); };
+  noBtn.onclick = () => { modal.style.display = 'none'; if(confirmCallback) confirmCallback(false); };
+
+  // Admin Login
+  document.getElementById('loginBtn').addEventListener('click', () => {
+    const password = document.getElementById('adminPassword').value;
+    if(password === 'admin@18'){
+      loginPage.style.display = 'none';
+      adminPanel.style.display = 'block';
+      loadFeedback();
+    } else {
+      alert('Incorrect Password!');
+    }
+  });
+
+  // Back buttons
+  document.getElementById('backBtn').addEventListener('click', () => { window.location.href='./index.html'; });
+  document.getElementById('panelBackBtn').addEventListener('click', () => {
+    adminPanel.style.display='none';
+    loginPage.style.display='block';
+    document.getElementById('adminPassword').value='';
+  });
+
+  // Reset All feedbacks
+  document.getElementById('resetAllBtn').addEventListener('click', () => {
+    showConfirm("Are you sure you want to reset (delete all feedbacks)?", async (yes)=>{
+      if(yes){
+        const querySnapshot = await getDocs(collection(db,"feedbacks"));
+        for(const fbDoc of querySnapshot.docs){
+          await deleteDoc(doc(db,"feedbacks",fbDoc.id));
+        }
+        loadFeedback();
+        alert('All feedbacks deleted!');
+      }
+    });
+  });
+
+  // Export to Excel with confirmation
+  document.getElementById('exportExcelBtn').addEventListener('click', () => {
+    showConfirm("Are you sure you want to copy the feedbacks in Excel sheet?", () => {
+      if(feedbacksData.length === 0){ alert("No feedbacks to export."); return; }
+      let csv = 'Student Name,USN,Email,Course,Subject,Faculty,Rating,Comments\n';
+      feedbacksData.forEach(fb=>{
+        fb.subjects.forEach(s=>{
+          csv += "${fb.name}","${fb.usn}","${fb.email}","${fb.course}","${s.subject||'-'}","${s.faculty||'-'}","${s.rating||'-'}","${s.comments||'-'}"\n;
+        });
+      });
+      const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "feedbacks.csv";
+      link.click();
+      alert("Feedback data copied to Excel!");
+    });
+  });
+
+  async function loadFeedback(){
+    feedbackContainer.innerHTML='';
+    try{
+      const querySnapshot = await getDocs(collection(db,"feedbacks"));
+      if(querySnapshot.empty){
+        feedbackContainer.innerHTML='<p>No feedback submitted yet.</p>';
+        feedbacksData = [];
+        return;
+      }
+
+      feedbacksData = [];
+      querySnapshot.forEach(docSnap => {
+        let data = docSnap.data();
+        feedbacksData.push({ id: docSnap.id, ...data });
+      });
+
+      // Sort by last 3 digits of USN
+      feedbacksData.sort((a,b)=>{
+        let numA = parseInt(a.usn.slice(-3)) || 0;
+        let numB = parseInt(b.usn.slice(-3)) || 0;
+        return numA - numB;
+      });
+
+      feedbacksData.forEach(fb=>{
+        const div = document.createElement('div');
+        div.className='student-box';
+        const subjectsHTML = fb.subjects.map(s=>`
+          <tr>
+            <td>${s.subject||'-'}</td>
+            <td>${s.faculty||'-'}</td>
+            <td>${s.rating||'-'}</td>
+            <td>${s.comments||'-'}</td>
+          </tr>`).join('');
+        div.innerHTML=`
+          <button class="delete-btn" data-id="${fb.id}">Delete</button>
+          <h3>Student: ${fb.name} | USN: ${fb.usn} | Email: ${fb.email} | Course: ${fb.course}</h3>
+          <table>
+            <thead><tr><th>Subject</th><th>Faculty</th><th>Rating</th><th>Comments</th></tr></thead>
+            <tbody>${subjectsHTML}</tbody>
+          </table>`;
+        feedbackContainer.appendChild(div);
+      });
+
+      // Delete button for each feedback
+      document.querySelectorAll('.delete-btn').forEach(btn=>{
+        btn.addEventListener('click', ()=>{
+          const id = btn.dataset.id;
+          showConfirm("Are you sure you want to delete this student's data or feedback?", async (yes)=>{
+            if(yes){
+              await deleteDoc(doc(db,"feedbacks",id));
+              loadFeedback();
+            }
+          });
+        });
+      });
+
+    } catch(e){ console.error('Error fetching feedbacks:', e); feedbackContainer.innerHTML='<p>Error loading feedbacks</p>'; feedbacksData = []; }
+  }
+
+}); // DOMContentLoaded
+</script>
+
+</body>
+</html>
